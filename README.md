@@ -5,7 +5,7 @@
 
 ## 在线使用
 
-https://你的用户名.github.io/xian-daily/
+https://LostRiver4.github.io/xian-daily/
 
 - 页面每天自动切换为「明天」的预报，不需要手动改日期
 - 两版文案各有一个「复制文案」按钮
