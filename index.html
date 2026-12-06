@@ -63,7 +63,7 @@
 
   <div class="card">
     <div class="card-head">
-      <div class="ver">版本 1 <small>大人穿搭</small></div>
+      <div class="ver">版本 1 <small>大人版</small></div>
       <button class="copy-btn" data-target="out1">复制文案</button>
     </div>
     <pre class="out" id="out1">加载中…</pre>
@@ -71,7 +71,7 @@
 
   <div class="card">
     <div class="card-head">
-      <div class="ver">版本 2 <small>小孩穿搭</small></div>
+      <div class="ver">版本 2 <small>家长群版</small></div>
       <button class="copy-btn" data-target="out2">复制文案</button>
     </div>
     <pre class="out" id="out2">加载中…</pre>
@@ -80,7 +80,7 @@
   <div class="days" id="days"></div>
 
   <p class="hint">
-    每天生成的是「明天」的预报；两版共用同一份天气数据，只换穿搭和说法，文案里不会出现“大人 / 小孩”字样。<br>
+    每天生成的是「明天」的预报；两版共用同一份天气数据，只换穿搭和说法。大人版措辞中性；家长群版称呼从简、口吻平实，可直接复制发群。<br>
     点「换一换文案」可以再换一批措辞。数据来源 Open-Meteo（预报 + 空气质量），污染等级按美国 AQI 估算，仅供参考。<br>
     如果一直加载失败，多半是网络连不上接口，可手动查看
     <a href="https://www.weather.com.cn/weather/101110101.shtml" target="_blank" rel="noopener">中国天气网 · 西安</a>。
@@ -97,6 +97,8 @@
 
   var WMO = {
     0:"晴",1:"晴间多云",2:"多云",3:"阴",45:"雾",48:"雾凇",
+    30:"扬沙",31:"扬沙",32:"扬沙",33:"沙尘暴",34:"沙尘暴",35:"沙尘暴",
+    36:"吹雪",37:"吹雪",38:"吹雪",39:"吹雪",
     51:"毛毛雨",53:"毛毛雨",55:"毛毛雨",56:"冻毛毛雨",57:"冻毛毛雨",
     61:"小雨",63:"中雨",65:"大雨",66:"冻雨",67:"冻雨",
     71:"小雪",73:"中雪",75:"大雪",77:"米雪",
@@ -107,6 +109,7 @@
   var WK = ["周日","周一","周二","周三","周四","周五","周六"];
   var RAIN = {51:1,53:1,55:1,56:1,57:1,61:1,63:1,65:1,66:1,67:1,80:1,81:1,82:1,95:1,96:1,99:1};
   var SNOW = {71:1,73:1,75:1,77:1,85:1,86:1};
+  var DUST = {30:1,31:1,32:1,33:1,34:1,35:1};
 
   function $(s){ return document.querySelector(s); }
 
@@ -162,6 +165,7 @@
   }
 
   function weatherEmoji(code){
+    if (DUST[code]) return "🌪️";
     if (SNOW[code]) return "❄️";
     if (code === 95 || code === 96 || code === 99) return "⛈️";
     if (RAIN[code]) return "🌧️";
@@ -302,10 +306,10 @@
     if (c.snow) extra.push(pick(["有雪，穿防滑鞋", "路面滑，鞋底要防滑"], r));
     else if (RAIN[c.code]) extra.push(pick(["记得带伞", "伞别忘了", "包里放把折叠伞"], r));
 
-    if (c.aqi != null && c.aqi >= 150) extra.push(pick(["口罩！污染重，出门戴好", "空气差，口罩戴严实"], r));
-    else if (c.aqi != null && c.aqi >= 101) extra.push(pick(["空气质量偏差，敏感人群戴口罩", "空气一般，口罩备着"], r));
+    if (c.aqi != null && c.aqi >= 150 && !DUST[c.code]) extra.push(pick(["口罩！污染重，出门戴好", "空气差，口罩戴严实"], r));
+    else if (c.aqi != null && c.aqi >= 101 && !DUST[c.code]) extra.push(pick(["空气质量偏差，敏感人群戴口罩", "空气一般，口罩备着"], r));
 
-    if (c.wlv >= 5) extra.push(pick(["风大，外套选防风款", "风有点大，选带帽子的外套"], r));
+    if (c.wlv === 5) extra.push(pick(["风大，外套选防风款", "风有点大，选带帽子的外套"], r));
     if (c.tmax >= 30) extra.push(pick(["紫外线强，注意防晒", "太阳毒，防晒别省"], r));
     if (c.tmax <= 0) extra.push(pick(["手口易干，润唇膏护手霜带上", "干冷，注意保湿"], r));
 
@@ -325,7 +329,11 @@
     }
 
     extra = extra.slice(0, 3);
-    if (!extra.length) extra.push(pick(["温度适中，正常穿即可", "按平时穿，问题不大"], r));
+    if (!extra.length){
+      if (c.tmax <= 10) extra.push(pick(["天冷，注意保暖", "温度低，厚衣服穿好"], r));
+      else if (c.tmax >= 28) extra.push(pick(["天热，注意补水", "温度高，穿透气的"], r));
+      else extra.push(pick(["温度适中，正常穿即可", "按平时穿，问题不大"], r));
+    }
 
     out.extra = extra;
     return out;
@@ -418,13 +426,197 @@
     return parts.join("，") + "，" + tail;
   }
 
+  // ---------- 家长群版：亲切口吻 ----------
+
+  function kidWeatherLine(c, r){
+    var base = WMO[c.code] || "多云";
+    var tail;
+    if (DUST[c.code]) tail = pick(["尽量别开窗，减少外出", "关好门窗，少出门"], r);
+    else if (c.code === 45 || c.code === 48) tail = "能见度低，路上慢一点";
+    else if (c.code === 95 || c.code === 96 || c.code === 99) tail = pick(["打雷时别在外面逗留", "雷雨天，出门注意安全"], r);
+    else if (c.code === 65 || c.code === 82) tail = pick(["穿双雨鞋，避开积水", "雨大时尽量别赶路"], r);
+    else if (c.snow) tail = pick(["穿防滑的鞋，注意保暖", "路面滑，出门慢一点"], r);
+    else if (RAIN[c.code]) tail = pick(["路面湿滑，出门带伞", "穿双不怕水的鞋"], r);
+    else if (c.aqi != null && c.aqi >= 150) tail = pick(["空气不太好，减少户外活动", "空气不太好，出门戴口罩"], r);
+    else if (c.tmax >= 35) tail = pick(["天热，尽量避开中午", "记得带水壶"], r);
+    else if (c.tmax <= 5) tail = pick(["挺冷的，帽子手套别忘", "天冷，出门穿暖一点"], r);
+    else if (c.tmax >= 30) tail = pick(["太阳有点晒", "户外注意防晒"], r);
+    else if (c.wlv >= 6) tail = pick(["风有点大", "出门把帽子戴好"], r);
+    else tail = pick(["天气不错", "适合户外活动"], r);
+    return weatherEmoji(c.code) + "天气：" + base + "，" + tail;
+  }
+
+  function kidTempLine(c, r){
+    var head = "🌡气温：" + c.tmin + "～" + c.tmax + "℃，" + c.wdir + "风 " + c.wlv + " 级，";
+    var tail;
+    if (c.tmax <= 0) tail = pick(["很冷，穿厚一点，帽子围巾都带上", "出门前摸一下孩子的手，凉就再加一件"], r);
+    else if (c.tmax <= 9) tail = pick(["早晚凉，里面加件保暖的，外面方便穿脱", "早晚接送风凉，给娃备件小马甲"], r);
+    else if (c.tmax >= 28) tail = pick(["有点热，穿轻薄透气的", "出汗多，带好水壶"], r);
+    else tail = pick(["温度挺舒服，正常穿就好", "早晚加件薄外套就行"], r);
+    return head + tail;
+  }
+
+  function kidOutfitText(c, r){
+    var b = KID[bandOf(c.tmax)];
+    var o = {
+      inner: pick(b.inner, r),
+      outer: pick(b.outer, r),
+      bottom: pick(b.bottom, r)
+    };
+    var e = [];
+
+    if (c.tmax - c.tmin >= 10){
+      e.push("早晚温差 " + (c.tmax - c.tmin) + "℃，洋葱式穿法，方便穿脱");
+    }
+    if (c.snow){
+      e.push(pick(["穿防滑的鞋，裤子选防水的", "雪天路滑，穿防滑鞋"], r));
+    } else if (RAIN[c.code]){
+      e.push(pick(["带把折叠伞", "伞放书包里"], r));
+    }
+
+    if (c.aqi != null && c.aqi >= 150 && !DUST[c.code]){
+      e.push("空气不好，戴好口罩");
+    } else if (c.aqi != null && c.aqi >= 101 && !DUST[c.code]){
+      e.push(pick(["口罩备一个，空气一般", "空气一般，口罩备着"], r));
+    }
+
+    if (c.wlv === 5) e.push("风有点大，外套选带帽子的");
+    if (c.tmax >= 30) e.push(pick(["戴顶防晒帽", "涂点防晒"], r));
+    if (c.tmax <= 0) e.push("天气干冷，备支润唇膏");
+    if (c.tmax >= 15 && c.tmax <= 27 && r() < 0.85){
+      e.push(pick(["书包里放件替换上衣，出汗了好换", "垫条吸汗巾，跑跳完不容易着凉"], r));
+    }
+    if (c.tmax <= 10 && r() < 0.85){
+      e.push(pick(["备双小手套", "早晚接送多带一件外套"], r));
+    }
+
+    var seen = {}, out = [];
+    for (var i = 0; i < e.length && out.length < 3; i++){
+      if (!seen[e[i]]){ seen[e[i]] = 1; out.push(e[i]); }
+    }
+    if (!out.length) out.push("温度适中，按平时穿就好");
+    o.extra = out;
+    return o;
+  }
+
+  function kidTip(c, r){
+    var parts = [];
+    if (c.wetIdx != null){
+      parts.push(relLabel(c.wetIdx, c) + (SNOW[c.wc[c.wetIdx]] ? "有雪" : "有雨"));
+    }
+    if (c.dropIdx != null){
+      parts.push(relLabel(c.dropIdx, c) + "降温约 " + c.dropVal + "℃");
+    }
+
+    if (!parts.length){
+      return "未来几天天气比较平稳，按上面穿就好";
+    }
+
+    var tail;
+    if (c.wetIdx != null && SNOW[c.wc[c.wetIdx]]){
+      tail = pick(["路面滑，接送路上慢一点", "穿防滑的鞋，注意保暖"], r);
+    } else if (c.wetIdx != null){
+      tail = pick(["记得带伞，别淋着", "伞放书包里，方便拿"], r);
+    } else {
+      tail = pick(["记得添件衣服", "厚衣服提前备好"], r);
+    }
+    return parts.join("，") + "，" + tail;
+  }
+
+  // 沙尘、雾霾、高温、大风、寒潮等坏天气的额外提醒
+  function alerts(c, variant, r){
+    var kid = variant === "kid";
+    var a = [];
+
+    if (DUST[c.code]){
+      a.push(kid
+        ? "沙尘天，戴好口罩，尽量别在户外跑"
+        : "沙尘天气，关好门窗，出门戴口罩或护目镜");
+    } else if (c.code === 45 || c.code === 48){
+      a.push(kid
+        ? "有雾，能见度低，接送路上慢一点"
+        : "有雾，能见度低，开车注意车距");
+    } else if (c.code === 95 || c.code === 96 || c.code === 99){
+      a.push(kid
+        ? "有雷雨，别在大树和广告牌下躲雨"
+        : "有雷雨，别在大树、广告牌下停留");
+    } else if (c.code === 65 || c.code === 82){
+      a.push(kid
+        ? "雨比较大，接送避开积水路段"
+        : "雨大，尽量避开低洼积水路段");
+    } else if (c.code === 75 || c.code === 86){
+      a.push(kid
+        ? "有暴雪，路面湿滑，建议少出门、穿防滑鞋"
+        : "有暴雪，路面湿滑，尽量减少外出");
+    }
+
+    if (c.aqi != null && c.aqi >= 200 && !DUST[c.code]){
+      a.push(kid
+        ? "空气重污染，尽量留在室内，关好窗户"
+        : "空气重污染，关窗、开净化器，减少户外");
+    } else if (c.aqi != null && c.aqi >= 151 && !DUST[c.code]){
+      a.push(kid
+        ? "空气较差，减少户外活动，出门戴口罩"
+        : "空气较差，敏感人群减少户外，出门戴口罩");
+    }
+
+    if (c.tmax >= 35){
+      a.push(kid
+        ? "高温天，多带水，避开中午在外面玩"
+        : "高温，多补水，避开正午时段外出");
+    } else if (c.tmin <= -10){
+      a.push(kid
+        ? "严寒，穿厚羽绒，帽子手套戴好"
+        : "严寒，注意防冻，帽子手套戴好");
+    }
+
+    if (c.wlv >= 6){
+      a.push(kid
+        ? "风很大，外套选防风款，注意高空坠物"
+        : "风力较大，注意高空坠物，阳台花盆收一下");
+    }
+
+    if (c.dropIdx != null && c.dropVal >= 8){
+      a.push(kid
+        ? "气温骤降 " + c.dropVal + "℃，提前备好厚衣服"
+        : "气温骤降 " + c.dropVal + "℃，厚衣服提前备好");
+    }
+
+    var seen = {}, out = [];
+    for (var i = 0; i < a.length && out.length < 2; i++){
+      if (!seen[a[i]]){ seen[a[i]] = 1; out.push(a[i]); }
+    }
+    return out;
+  }
+
+  function buildKidText(c, r){
+    var o = kidOutfitText(c, r);
+    var outfitEmo = c.tmax <= 9 ? "🧥" : (c.tmax >= 28 ? "👕" : "👔");
+    var lines = [
+      "✅" + CITY + "｜" + c.date,
+      kidWeatherLine(c, r),
+      kidTempLine(c, r),
+      "",
+      outfitEmo + "明日穿搭：",
+      "• 内搭：" + o.inner,
+      "• 外套：" + o.outer,
+      "• 下装：" + o.bottom,
+      "• 附加：" + o.extra.join("；")
+    ];
+    var al = alerts(c, "kid", r);
+    if (al.length) lines.push("⚠️特别提醒：" + al.join("；"));
+    lines.push("", pick(["💡提醒：", "💡温馨提示：", "💡小提示："], r) + kidTip(c, r));
+    return lines.join("\n");
+  }
+
   function build(c, variant, salt){
     var r = makeRng(hashStr(c.iso + "|" + variant + "|" + salt));
-    var o = outfitText(c, variant, r);
+    if (variant === "kid") return buildKidText(c, r);
+    var o = outfitText(c, "adult", r);
     var emo = weatherEmoji(c.code);
     var outfitEmo = c.tmax <= 9 ? "🧥" : (c.tmax >= 28 ? "👕" : "👔");
 
-    return [
+    var lines = [
       "✅" + CITY + "｜" + c.date,
       emo + "天气：" + (WMO[c.code] || "多云"),
       pick(TEMP_TPL, r)(c),
@@ -433,10 +625,12 @@
       "• 内搭：" + o.inner,
       "• 外套：" + o.outer,
       "• 下装：" + o.bottom,
-      "• 附加：" + o.extra.join("；"),
-      "",
-      pick(["💡小提示：", "💡提醒：", "💡划重点：", "💡一句提醒："], r) + tipText(c, r)
-    ].join("\n");
+      "• 附加：" + o.extra.join("；")
+    ];
+    var al = alerts(c, "adult", r);
+    if (al.length) lines.push("⚠️特别提醒：" + al.join("；"));
+    lines.push("", pick(["💡小提示：", "💡提醒：", "💡划重点：", "💡一句提醒："], r) + tipText(c, r));
+    return lines.join("\n");
   }
 
   // ---------- 页面 ----------
