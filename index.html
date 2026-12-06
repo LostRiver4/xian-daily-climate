@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="西安报备">
+<title>西安 · 每日报备文案</title>
+<style>
+  :root{ --bg:#f4f5f7; --card:#fff; --ink:#1b1e23; --sub:#6b7280; --line:#e6e8eb; --accent:#0f766e; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:26px 16px 60px;
+       padding-bottom:calc(60px + env(safe-area-inset-bottom));
+       -webkit-text-size-adjust:100%;
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:660px;margin:0 auto}
+  header{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:12px}
+  h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.5px}
+  .meta{font-size:12px;color:var(--sub);margin-top:5px}
+  .top-actions{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .top-actions button{background:#fff;border:1px solid var(--line);color:var(--ink);
+                      padding:9px 16px;font-size:13px;border-radius:10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;
+        box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .card + .card{margin-top:14px}
+  .card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:11px;gap:10px}
+  .ver{font-size:13px;font-weight:600}
+  .ver small{font-weight:400;color:var(--sub);margin-left:6px;font-size:12px}
+  pre.out{margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;
+          font-size:14.5px;line-height:1.9;-webkit-user-select:text;user-select:text}
+  .copy-btn{background:var(--accent);color:#fff;padding:8px 15px;font-size:13px;border-radius:9px;flex:none}
+  button{border:0;cursor:pointer;font-family:inherit}
+  button:disabled{opacity:.55;cursor:default}
+  .days{display:flex;gap:8px;margin-top:14px;overflow-x:auto}
+  .day{flex:1 0 86px;background:#fafbfb;border:1px solid var(--line);border-radius:12px;
+       padding:10px 8px;text-align:center;font-size:12px;color:var(--sub)}
+  .day b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
+  .day .t{color:var(--ink);font-size:13px;margin-top:2px;white-space:nowrap}
+  .hint{font-size:12px;color:var(--sub);margin-top:14px;line-height:1.8}
+  .hint a{color:var(--accent)}
+  .err{color:#b91c1c}
+  @media (max-width:420px){
+    .top-actions button{flex:1}
+    h1{font-size:17px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>西安 · 每日报备</h1>
+      <div class="meta" id="meta">正在获取天气…</div>
+    </div>
+  </header>
+
+  <div class="top-actions">
+    <button id="refresh">刷新数据</button>
+    <button id="reroll">换一换文案</button>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div class="ver">版本 1 <small>大人穿搭</small></div>
+      <button class="copy-btn" data-target="out1">复制文案</button>
+    </div>
+    <pre class="out" id="out1">加载中…</pre>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div class="ver">版本 2 <small>小孩穿搭</small></div>
+      <button class="copy-btn" data-target="out2">复制文案</button>
+    </div>
+    <pre class="out" id="out2">加载中…</pre>
+  </div>
+
+  <div class="days" id="days"></div>
+
+  <p class="hint">
+    每天生成的是「明天」的预报；两版共用同一份天气数据，只换穿搭和说法，文案里不会出现“大人 / 小孩”字样。<br>
+    点「换一换文案」可以再换一批措辞。数据来源 Open-Meteo（预报 + 空气质量），污染等级按美国 AQI 估算，仅供参考。<br>
+    如果一直加载失败，多半是网络连不上接口，可手动查看
+    <a href="https://www.weather.com.cn/weather/101110101.shtml" target="_blank" rel="noopener">中国天气网 · 西安</a>。
+  </p>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var LAT = 34.3416, LON = 108.9398, CITY = "西安";
+  // 0 = 今天，1 = 明天；报告的是“明天”的天气
+  var IDX = 1;
+
+  var WMO = {
+    0:"晴",1:"晴间多云",2:"多云",3:"阴",45:"雾",48:"雾凇",
+    51:"毛毛雨",53:"毛毛雨",55:"毛毛雨",56:"冻毛毛雨",57:"冻毛毛雨",
+    61:"小雨",63:"中雨",65:"大雨",66:"冻雨",67:"冻雨",
+    71:"小雪",73:"中雪",75:"大雪",77:"米雪",
+    80:"阵雨",81:"阵雨",82:"强阵雨",85:"阵雪",86:"阵雪",
+    95:"雷阵雨",96:"雷阵雨伴冰雹",99:"雷阵雨伴冰雹"
+  };
+  var WD = ["北","东北","东","东南","南","西南","西","西北"];
+  var WK = ["周日","周一","周二","周三","周四","周五","周六"];
+  var RAIN = {51:1,53:1,55:1,56:1,57:1,61:1,63:1,65:1,66:1,67:1,80:1,81:1,82:1,95:1,96:1,99:1};
+  var SNOW = {71:1,73:1,75:1,77:1,85:1,86:1};
+
+  function $(s){ return document.querySelector(s); }
+
+  function hashStr(str){
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++){
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function makeRng(seed){
+    var s = seed >>> 0;
+    return function(){
+      s = (s + 0x6D2B79F5) | 0;
+      var t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function pick(arr, r){
+    return arr[Math.floor(r() * arr.length)];
+  }
+
+  function windDir(deg){
+    if (deg == null) return "？";
+    return WD[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+  }
+
+  function beaufort(kmh){
+    if (kmh == null) return 0;
+    var t = [1,6,12,20,29,39,50,62,75,89,103,118], lv = 0;
+    for (var i = 0; i < t.length; i++) if (kmh >= t[i]) lv++;
+    return lv;
+  }
+
+  function aqiInfo(a){
+    if (a == null || isNaN(a)) return { text:"空气质量未知", level:0 };
+    if (a <= 50)  return { text:"优", level:1 };
+    if (a <= 100) return { text:"良", level:2 };
+    if (a <= 150) return { text:"轻度污染", level:3 };
+    if (a <= 200) return { text:"中度污染", level:4 };
+    if (a <= 300) return { text:"重度污染", level:5 };
+    return { text:"严重污染", level:6 };
+  }
+
+  function rainText(code, prob){
+    if (SNOW[code]) return prob >= 60 ? "有雪" : "可能有雪";
+    if (RAIN[code]) return prob >= 60 ? "有雨" : "可能有雨";
+    return prob >= 50 ? "可能有雨" : "无雨";
+  }
+
+  function weatherEmoji(code){
+    if (SNOW[code]) return "❄️";
+    if (code === 95 || code === 96 || code === 99) return "⛈️";
+    if (RAIN[code]) return "🌧️";
+    if (code === 45 || code === 48) return "🌫️";
+    if (code === 0) return "☀️";
+    if (code === 1 || code === 2) return "⛅";
+    if (code === 3) return "☁️";
+    return "🌤️";
+  }
+
+  function dateInfo(iso){
+    var p = iso.split("-");
+    var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    return { mm: ("0" + (+p[1])).slice(-2), dd: ("0" + (+p[2])).slice(-2), wk: WK[d.getUTCDay()] };
+  }
+
+  function fmtDate(iso){
+    var x = dateInfo(iso);
+    return x.mm + "." + x.dd + "（" + x.wk + "）";
+  }
+
+  function shortDate(iso){
+    var x = dateInfo(iso);
+    return x.mm + "." + x.dd;
+  }
+
+  // 取指定日期全天的平均 US AQI，用于“明天空气质量”和口罩提醒
+  function aqiFor(a, iso){
+    if (!a || !a.hourly || !a.hourly.time || !a.hourly.us_aqi) return null;
+    var t = a.hourly.time, v = a.hourly.us_aqi, sum = 0, n = 0;
+    for (var i = 0; i < t.length; i++){
+      if (t[i].slice(0, 10) === iso && v[i] != null){ sum += v[i]; n++; }
+    }
+    return n ? Math.round(sum / n) : null;
+  }
+
+  // ---------- 穿搭词库 ----------
+
+  var ADULT = {
+    hot: {
+      inner: ["短袖 / 无袖上衣", "纯棉短袖、背心", "薄T恤"],
+      outer: ["防晒衣或薄开衫（室内空调可披）", "薄衬衫当外套", "透气防晒衫"],
+      bottom: ["短裤 / 薄裙 / 薄长裤", "薄长裤，室内空调房刚好", "短裤 + 备用薄长裤"]
+    },
+    warm: {
+      inner: ["短袖 / 薄长袖", "薄T恤或衬衫", "短袖 + 薄开衫"],
+      outer: ["薄外套、衬衫当外套", "薄针织开衫", "牛仔薄外套"],
+      bottom: ["长裤 / 薄裙", "薄长裤", "长裤，早晚加条薄外搭"]
+    },
+    mild: {
+      inner: ["长袖 / 薄毛衣", "长袖T恤 + 薄针织", "薄卫衣"],
+      outer: ["风衣、牛仔外套、薄西装", "薄夹克 / 开衫", "薄风衣"],
+      bottom: ["长裤", "长裤，怕冷加条薄秋裤", "直筒长裤"]
+    },
+    cool: {
+      inner: ["毛衣 / 加绒打底", "薄毛衣 + 长袖内搭", "卫衣 / 针织衫"],
+      outer: ["呢大衣、薄羽绒服、厚冲锋衣", "薄羽绒 / 厚开衫", "风衣 + 薄毛衣"],
+      bottom: ["长裤，怕冷穿加绒裤", "加绒长裤 / 厚牛仔裤", "长裤 + 薄秋裤"]
+    },
+    cold: {
+      inner: ["厚毛衣 / 加绒打底", "保暖内衣 + 毛衣", "加绒卫衣"],
+      outer: ["羽绒服、棉服、厚呢大衣", "厚羽绒 / 派克大衣", "棉服 + 围巾"],
+      bottom: ["加绒裤 / 厚长裤", "加绒裤，别穿单裤", "厚长裤 + 秋裤"]
+    },
+    verycold: {
+      inner: ["保暖内衣 + 厚毛衣", "加绒保暖内衣 + 羊毛衫", "厚毛衣 + 保暖背心"],
+      outer: ["厚羽绒服", "长款羽绒服", "羽绒服 + 围巾手套"],
+      bottom: ["加绒裤 / 棉裤", "棉裤 / 加厚加绒裤", "加绒裤 + 保暖裤"]
+    },
+    freeze: {
+      inner: ["保暖内衣 + 厚毛衣", "加厚保暖内衣 + 羊毛衫"],
+      outer: ["加厚羽绒服，配帽子、围巾、手套", "长款厚羽绒 + 帽子围巾", "羽绒服 + 防风外层"],
+      bottom: ["棉裤 / 加绒裤", "厚棉裤", "加绒裤 + 羊毛裤"]
+    }
+  };
+
+  var KID = {
+    hot: {
+      inner: ["纯棉短袖 / 薄T恤", "速干短袖（户外）", "薄短袖 + 防晒衣"],
+      outer: ["防晒衣 / 薄开衫（教室空调）", "薄衬衫", "透气防晒外套"],
+      bottom: ["薄长裤 / 防蚊裤", "薄运动裤", "短裤 + 备用长裤"]
+    },
+    warm: {
+      inner: ["短袖 / 薄长袖T恤", "纯棉短袖 + 薄外搭", "薄长袖"],
+      outer: ["薄外套 / 针织开衫", "薄卫衣", "防晒衣早晚穿"],
+      bottom: ["薄长裤 / 运动裤", "长裤，膝盖怕凉", "薄长裤"]
+    },
+    mild: {
+      inner: ["长袖T恤 / 薄卫衣", "薄毛衣 + 棉毛衫", "长袖 + 薄马甲"],
+      outer: ["薄外套 / 马甲", "薄风衣 / 夹克", "开衫，方便老师帮穿脱"],
+      bottom: ["长裤 / 运动裤", "长裤 + 薄秋裤", "宽松长裤"]
+    },
+    cool: {
+      inner: ["毛衣 / 加绒卫衣", "薄毛衣 + 棉毛衫", "卫衣 + 薄保暖内衣"],
+      outer: ["薄羽绒 / 厚外套", "加绒外套 / 薄羽绒马甲", "厚开衫 + 防风外套"],
+      bottom: ["加绒裤 / 厚运动裤", "长裤 + 秋裤", "加绒长裤"]
+    },
+    cold: {
+      inner: ["厚毛衣 / 加绒卫衣", "保暖内衣 + 毛衣", "加绒打底 + 厚卫衣"],
+      outer: ["羽绒服 / 棉服", "厚羽绒 + 帽子", "棉服，选好穿脱的"],
+      bottom: ["加绒裤 / 棉裤", "加绒运动裤", "厚长裤 + 秋裤"]
+    },
+    verycold: {
+      inner: ["保暖内衣 + 厚毛衣", "加绒内衣 + 羊毛衫", "厚毛衣 + 加绒背心"],
+      outer: ["厚羽绒服，配帽子围巾", "长款羽绒服", "羽绒服 + 手套"],
+      bottom: ["棉裤 / 加绒裤", "加厚加绒裤", "棉裤"]
+    },
+    freeze: {
+      inner: ["加厚保暖内衣 + 厚毛衣", "羊毛衫 + 保暖背心"],
+      outer: ["加厚羽绒服 + 帽子、围巾、手套", "长款厚羽绒，包住膝盖", "羽绒 + 防风裤"],
+      bottom: ["棉裤 / 厚加绒裤", "加厚棉裤", "加绒裤 + 羊毛裤"]
+    }
+  };
+
+  function bandOf(tmax){
+    if (tmax >= 28) return "hot";
+    if (tmax >= 22) return "warm";
+    if (tmax >= 16) return "mild";
+    if (tmax >= 10) return "cool";
+    if (tmax >= 4)  return "cold";
+    if (tmax >= -5) return "verycold";
+    return "freeze";
+  }
+
+  function outfitText(c, variant, r){
+    var lib = variant === "kid" ? KID : ADULT;
+    var b = lib[bandOf(c.tmax)];
+    var out = {
+      inner: pick(b.inner, r),
+      outer: pick(b.outer, r),
+      bottom: pick(b.bottom, r)
+    };
+    var extra = [];
+
+    if (c.tmax - c.tmin >= 10){
+      extra.push("早晚温差 " + (c.tmax - c.tmin) + "℃，洋葱式穿法，中午方便脱");
+    }
+    if (c.snow) extra.push(pick(["有雪，穿防滑鞋", "路面滑，鞋底要防滑"], r));
+    else if (RAIN[c.code]) extra.push(pick(["记得带伞", "伞别忘了", "包里放把折叠伞"], r));
+
+    if (c.aqi != null && c.aqi >= 150) extra.push(pick(["口罩！污染重，出门戴好", "空气差，口罩戴严实"], r));
+    else if (c.aqi != null && c.aqi >= 101) extra.push(pick(["空气质量偏差，敏感人群戴口罩", "空气一般，口罩备着"], r));
+
+    if (c.wlv >= 5) extra.push(pick(["风大，外套选防风款", "风有点大，选带帽子的外套"], r));
+    if (c.tmax >= 30) extra.push(pick(["紫外线强，注意防晒", "太阳毒，防晒别省"], r));
+    if (c.tmax <= 0) extra.push(pick(["手口易干，润唇膏护手霜带上", "干冷，注意保湿"], r));
+
+    if (variant === "kid"){
+      if (c.tmax >= 15 && c.tmax <= 27 && r() < 0.85){
+        extra.push(pick(["书包里放一件替换上衣，出汗好换", "后背垫条吸汗巾，跑跳完不容易着凉"], r));
+      }
+      if (c.tmax <= 10 && r() < 0.85){
+        extra.push(pick(["小手容易凉，手套备一双", "早晚接送多带一件开衫"], r));
+      }
+      if (c.snow) extra.push("裤子选防水的，湿了难受");
+      if (c.tmax >= 28) extra.push(pick(["防晒帽和水壶别忘了", "户外活动多，帽子带上"], r));
+    } else {
+      if (c.tmax >= 20 && c.tmax <= 27 && r() < 0.5){
+        extra.push("室内空调凉，包里放件薄外套");
+      }
+    }
+
+    extra = extra.slice(0, 3);
+    if (!extra.length) extra.push(pick(["温度适中，正常穿即可", "按平时穿，问题不大"], r));
+
+    out.extra = extra;
+    return out;
+  }
+
+  // ---------- 文案生成 ----------
+
+  var TEMP_TPL = [
+    function(c){
+      return "🌡气温：" + c.tmin + "～" + c.tmax + "℃，" + c.wdir + "风 " + c.wlv + " 级，" + c.rainText + "，" + c.aqiText;
+    },
+    function(c){
+      return "🌡气温：" + c.tmin + "~" + c.tmax + "℃，风力 " + c.wlv + " 级（" + c.wdir + "风），" + c.rainText + "，" + c.aqiText;
+    },
+    function(c){
+      return "🌡体感：" + c.tmin + "～" + c.tmax + "℃，" + c.wdir + "风 " + c.wlv + " 级；" + c.rainText + "；" + c.aqiText;
+    }
+  ];
+
+  function makeCtx(f, a){
+    var d = f.daily;
+    var iso = d.time[IDX];
+    var c = {
+      iso: iso,
+      date: fmtDate(iso),
+      code: d.weather_code[IDX],
+      tmax: Math.round(d.temperature_2m_max[IDX]),
+      tmin: Math.round(d.temperature_2m_min[IDX]),
+      prob: d.precipitation_probability_max[IDX] == null ? 0 : d.precipitation_probability_max[IDX],
+      wlv: beaufort(d.wind_speed_10m_max[IDX]),
+      wdir: windDir(d.wind_direction_10m_dominant[IDX]),
+      aqi: aqiFor(a, iso),
+      time: d.time,
+      wc: d.weather_code
+    };
+    c.snow = !!SNOW[c.code];
+    c.aqiText = aqiInfo(c.aqi).text;
+    c.rainText = rainText(c.code, c.prob);
+
+    c.wetIdx = null;
+    var i;
+    for (i = IDX + 1; i <= IDX + 2 && i < d.time.length; i++){
+      var cc = d.weather_code[i];
+      var p = d.precipitation_probability_max[i] == null ? 0 : d.precipitation_probability_max[i];
+      if (RAIN[cc] || SNOW[cc] || p >= 60){ c.wetIdx = i; break; }
+    }
+
+    c.dropIdx = null;
+    c.dropVal = 0;
+    var t0 = d.temperature_2m_max[IDX];
+    for (i = IDX + 1; i <= IDX + 2 && i < d.time.length; i++){
+      var drop = t0 - d.temperature_2m_max[i];
+      if (drop >= 5){ c.dropIdx = i; c.dropVal = Math.round(drop); break; }
+    }
+
+    return c;
+  }
+
+  function relLabel(i, c){
+    var diff = i - IDX;
+    var pre = diff === 1 ? "后天" : (diff === 2 ? "大后天" : "");
+    return pre + "（" + shortDate(c.time[i]) + "）";
+  }
+
+  function tipText(c, r){
+    var parts = [];
+    if (c.wetIdx != null){
+      var snow = !!SNOW[c.wc[c.wetIdx]];
+      parts.push(relLabel(c.wetIdx, c) + (snow ? "有雪" : "有雨"));
+    }
+    if (c.dropIdx != null){
+      parts.push(relLabel(c.dropIdx, c) + "降温约 " + c.dropVal + "℃");
+    }
+
+    if (!parts.length){
+      return pick([
+        "未来几天天气比较平稳，按上面穿就行。",
+        "这几天没什么大变化，正常穿即可。"
+      ], r);
+    }
+
+    var tail;
+    if (c.wetIdx != null && SNOW[c.wc[c.wetIdx]]){
+      tail = pick(["注意保暖防滑。", "路面可能滑，出门慢一点。"], r);
+    } else if (c.wetIdx != null){
+      tail = pick(["出门带伞、备好厚衣服。", "伞和厚外套都别落下。"], r);
+    } else {
+      tail = pick(["注意添衣，别硬扛。", "厚衣服提前找出来。"], r);
+    }
+    return parts.join("，") + "，" + tail;
+  }
+
+  function build(c, variant, salt){
+    var r = makeRng(hashStr(c.iso + "|" + variant + "|" + salt));
+    var o = outfitText(c, variant, r);
+    var emo = weatherEmoji(c.code);
+    var outfitEmo = c.tmax <= 9 ? "🧥" : (c.tmax >= 28 ? "👕" : "👔");
+
+    return [
+      "✅" + CITY + "｜" + c.date,
+      emo + "天气：" + (WMO[c.code] || "多云"),
+      pick(TEMP_TPL, r)(c),
+      "",
+      outfitEmo + "穿搭建议：",
+      "• 内搭：" + o.inner,
+      "• 外套：" + o.outer,
+      "• 下装：" + o.bottom,
+      "• 附加：" + o.extra.join("；"),
+      "",
+      pick(["💡小提示：", "💡提醒：", "💡划重点：", "💡一句提醒："], r) + tipText(c, r)
+    ].join("\n");
+  }
+
+  // ---------- 页面 ----------
+
+  var DATA = null;
+  var SALT = 0;
+
+  function renderDays(d){
+    var html = "";
+    for (var k = 0; k < 5 && IDX + k < d.time.length; k++){
+      var i = IDX + k;
+      var label = k === 0 ? "明天" : dateInfo(d.time[i]).wk;
+      html += '<div class="day"><b>' + label + '</b><div>' + (WMO[d.weather_code[i]] || "") +
+              '</div><div class="t">' + Math.round(d.temperature_2m_min[i]) + "~" +
+              Math.round(d.temperature_2m_max[i]) + "℃</div></div>";
+    }
+    $("#days").innerHTML = html;
+  }
+
+  function render(){
+    if (!DATA) return;
+    var c = makeCtx(DATA.f, DATA.a);
+    $("#out1").textContent = build(c, "adult", SALT);
+    $("#out2").textContent = build(c, "kid", SALT);
+    renderDays(DATA.f.daily);
+  }
+
+  function fallbackCopy(txt){
+    var ta = document.createElement("textarea");
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+  }
+
+  function copyText(txt, btn){
+    function done(){
+      btn.textContent = "已复制 ✓";
+      setTimeout(function(){ btn.textContent = "复制文案"; }, 1400);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done, function(){ fallbackCopy(txt); done(); });
+    } else {
+      fallbackCopy(txt);
+      done();
+    }
+  }
+
+  function setBusy(b){
+    $("#refresh").disabled = b;
+    $("#refresh").textContent = b ? "刷新中…" : "刷新数据";
+  }
+
+  function load(){
+    setBusy(true);
+    var fUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max," +
+      "wind_speed_10m_max,wind_direction_10m_dominant&timezone=Asia%2FShanghai&forecast_days=7";
+    var aUrl = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + LAT + "&longitude=" + LON +
+      "&hourly=us_aqi&timezone=Asia%2FShanghai&forecast_days=3";
+
+    Promise.all([
+      fetch(fUrl).then(function(r){
+        if (!r.ok) throw new Error("天气接口 HTTP " + r.status);
+        return r.json();
+      }),
+      fetch(aUrl).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })
+    ]).then(function(res){
+      DATA = { f: res[0], a: res[1] };
+      $("#meta").textContent = "更新于 " + new Date().toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit"}) +
+        " · 明日预报 · Open-Meteo";
+      render();
+    }).catch(function(e){
+      var msg = "数据获取失败：" + (e && e.message ? e.message : e) +
+        "\n\n多半是网络连不上接口。可以先手动查看：\nhttps://www.weather.com.cn/weather/101110101.shtml";
+      $("#out1").textContent = msg;
+      $("#out2").textContent = msg;
+      $("#meta").textContent = "获取失败";
+    }).then(function(){
+      setBusy(false);
+    });
+  }
+
+  $("#refresh").addEventListener("click", load);
+  $("#reroll").addEventListener("click", function(){
+    SALT++;
+    render();
+  });
+
+  var btns = document.querySelectorAll(".copy-btn");
+  for (var i = 0; i < btns.length; i++){
+    (function(btn){
+      btn.addEventListener("click", function(){
+        var el = document.getElementById(btn.getAttribute("data-target"));
+        copyText(el.textContent, btn);
+      });
+    })(btns[i]);
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>
